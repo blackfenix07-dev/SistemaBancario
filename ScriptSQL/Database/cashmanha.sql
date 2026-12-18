@@ -4991,8 +4991,95 @@ DELIMITER ;
 /*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
 /*!50003 SET sql_mode              = 'NO_ZERO_IN_DATE,NO_ZERO_DATE,NO_ENGINE_SUBSTITUTION' */ ;
 DELIMITER ;;
-CREATE DEFINER=`root`@`localhost` PROCEDURE `RegistrarTransferenciasEnviadasClientes`(IN _numerocuenta INT, IN _monto DECIMAL(9,2), IN _referencia VARCHAR(255), IN _estado VARCHAR(50), IN _idusuarios INT, IN _idusuariodestino INT, IN _idproducto INT, IN _idcuentas INT, IN _idcuentadestino INT)
-INSERT INTO transferencias (numerocuenta,monto,referencia,estado,idusuarios,idusuariodestino ,idproducto,idcuentas,idcuentadestino) VALUES (_numerocuenta,_monto,_referencia,_estado,_idusuarios,_idusuariodestino ,_idproducto,_idcuentas,_idcuentadestino) ;;
+CREATE DEFINER=`root`@`localhost` PROCEDURE `RegistrarTransferenciasEnviadasClientes`(IN _numerocuenta INT, IN _monto DECIMAL(9,2), IN _referencia VARCHAR(255), IN _idusuarios INT, IN _idusuariodestino INT, IN _idcuentadestino INT, IN _codigoseguridad INT)
+BEGIN
+    DECLARE _idcodigo INT DEFAULT NULL;
+    DECLARE _idcuentaorigen INT DEFAULT NULL;
+    DECLARE _idproducto INT DEFAULT NULL;
+    DECLARE _saldocuentaorigen DECIMAL(9,2) DEFAULT NULL;
+    DECLARE _estadocuentaorigen VARCHAR(50) DEFAULT NULL;
+    DECLARE _cuentadestinovalida INT DEFAULT NULL;
+
+    DECLARE EXIT HANDLER FOR SQLEXCEPTION
+    BEGIN
+        ROLLBACK;
+        RESIGNAL;
+    END;
+
+    START TRANSACTION;
+
+    IF _idusuarios IS NULL OR _idusuarios <= 0
+        OR _numerocuenta IS NULL OR _numerocuenta <= 0
+        OR _idusuariodestino IS NULL OR _idusuariodestino <= 0
+        OR _idcuentadestino IS NULL OR _idcuentadestino <= 0
+        OR _codigoseguridad IS NULL OR _codigoseguridad < 100000 OR _codigoseguridad > 999999
+        OR _monto IS NULL OR _monto <= 0.00 OR _monto > 2000.00 THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Transferencia no autorizada';
+    END IF;
+
+    BEGIN
+        DECLARE CONTINUE HANDLER FOR NOT FOUND SET _idcodigo = NULL;
+        SELECT idcodigo
+          INTO _idcodigo
+          FROM codigostransferencias
+         WHERE codigoseguridad = _codigoseguridad
+           AND idusuarios = _idusuarios
+           AND estado = 'Valido'
+           AND TIMESTAMPDIFF(SECOND, fecha, CURRENT_TIMESTAMP) BETWEEN 0 AND 120
+         ORDER BY idcodigo DESC
+         LIMIT 1
+         FOR UPDATE;
+    END;
+    IF _idcodigo IS NULL THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Transferencia no autorizada';
+    END IF;
+
+    BEGIN
+        DECLARE CONTINUE HANDLER FOR NOT FOUND SET _idcuentaorigen = NULL;
+        SELECT idcuentas, idproducto, montocuenta, estadocuenta
+          INTO _idcuentaorigen, _idproducto, _saldocuentaorigen, _estadocuentaorigen
+          FROM cuentas
+         WHERE idusuarios = _idusuarios
+         LIMIT 1
+         FOR UPDATE;
+    END;
+    IF _idcuentaorigen IS NULL OR _estadocuentaorigen <> 'activa' THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Transferencia no autorizada';
+    END IF;
+
+    BEGIN
+        DECLARE CONTINUE HANDLER FOR NOT FOUND SET _cuentadestinovalida = NULL;
+        SELECT idcuentas
+          INTO _cuentadestinovalida
+          FROM cuentas
+         WHERE idcuentas = _idcuentadestino
+           AND numerocuenta = _numerocuenta
+           AND idusuarios = _idusuariodestino
+           AND estadocuenta = 'activa'
+         LIMIT 1
+         FOR UPDATE;
+    END;
+    IF _cuentadestinovalida IS NULL OR _cuentadestinovalida = _idcuentaorigen THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Transferencia no autorizada';
+    END IF;
+
+    IF _saldocuentaorigen IS NULL OR (_saldocuentaorigen - _monto) < 1.00 THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Fondos insuficientes';
+    END IF;
+
+    UPDATE codigostransferencias
+       SET estado = 'Usado'
+     WHERE idcodigo = _idcodigo
+       AND estado = 'Valido';
+    IF ROW_COUNT() <> 1 THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Transferencia no autorizada';
+    END IF;
+
+    INSERT INTO transferencias (numerocuenta, monto, referencia, estado, idusuarios, idusuariodestino, idproducto, idcuentas, idcuentadestino)
+    VALUES (_numerocuenta, _monto, _referencia, 'Procesada', _idusuarios, _idusuariodestino, _idproducto, _idcuentaorigen, _idcuentadestino);
+
+    COMMIT;
+END ;;
 DELIMITER ;
 /*!50003 SET sql_mode              = @saved_sql_mode */ ;
 /*!50003 SET character_set_client  = @saved_cs_client */ ;
@@ -5247,7 +5334,7 @@ DELIMITER ;
 /*!50003 SET sql_mode              = 'NO_ZERO_IN_DATE,NO_ZERO_DATE,NO_ENGINE_SUBSTITUTION' */ ;
 DELIMITER ;;
 CREATE DEFINER=`root`@`localhost` PROCEDURE `Verificar_ValidacionCodigoSeguridadTransferencias`(IN _codigoseguridad INT, IN _idusuarios INT)
-SELECT * FROM vista_codigosseguridadtransferenciasclientes WHERE codigoseguridad = _codigoseguridad AND idusuarios = _idusuarios AND estado="Valido" ;;
+SELECT * FROM vista_codigosseguridadtransferenciasclientes WHERE codigoseguridad = _codigoseguridad AND idusuarios = _idusuarios AND estado="Valido" AND TIMESTAMPDIFF(SECOND, fecha, CURRENT_TIMESTAMP) BETWEEN 0 AND 120 ORDER BY idcodigo DESC LIMIT 1 ;;
 DELIMITER ;
 /*!50003 SET sql_mode              = @saved_sql_mode */ ;
 /*!50003 SET character_set_client  = @saved_cs_client */ ;

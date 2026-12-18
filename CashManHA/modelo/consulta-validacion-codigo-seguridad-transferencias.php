@@ -26,11 +26,28 @@
 session_start();
 // IMPORTAR ARCHIVO DE CONEXION
 require('conexion.php');
-// EVITAR CONSULTAS USUARIOS VACIOS
-if (!empty($_POST["val-codigoseguridadtransferencia"])) {
-    $resultado = mysqli_query($conectarsistema, "CALL Verificar_ValidacionCodigoSeguridadTransferencias('" . $_POST["val-codigoseguridadtransferencia"] . "','" . $_SESSION['id_usuario'] . "');");
+// EVITAR CONSULTAS USUARIOS VACIOS O CODIGOS CON FORMATOS NO VALIDOS
+$CodigoSeguridadTransferencias = filter_input(INPUT_POST, 'val-codigoseguridadtransferencia', FILTER_UNSAFE_RAW);
+$IdUsuarios = filter_var($_SESSION['id_usuario'] ?? NULL, FILTER_VALIDATE_INT, array('options' => array('min_range' => 1)));
+if (is_string($CodigoSeguridadTransferencias) && preg_match('/\A\d{6}\z/D', $CodigoSeguridadTransferencias) === 1 && $IdUsuarios !== false) {
+    $codigo_seguridad_encontrado = 0;
+    $sentencia = NULL;
+    try {
+        $sentencia = mysqli_prepare($conectarsistema, "CALL Verificar_ValidacionCodigoSeguridadTransferencias(?, ?);");
+        if ($sentencia !== false
+            && mysqli_stmt_bind_param($sentencia, "ii", $CodigoSeguridadTransferencias, $IdUsuarios)
+            && mysqli_stmt_execute($sentencia)
+            && mysqli_stmt_store_result($sentencia)) {
+            $codigo_seguridad_encontrado = mysqli_stmt_num_rows($sentencia); // CONTADOR DE BUSQUEDA
+        }
+    } catch (Throwable $error) {
+        $codigo_seguridad_encontrado = 0;
+    } finally {
+        if ($sentencia !== NULL && $sentencia !== false) {
+            mysqli_stmt_close($sentencia);
+        }
+    }
     // LEER COINCIDENCIAS DE USUARIOS SEGUN INGRESADO EN CAJA DE TEXTO
-    $codigo_seguridad_encontrado = mysqli_num_rows($resultado); // CONTADOR DE BUSQUEDA
     if ($codigo_seguridad_encontrado > 0) { // NUMERO DE CUENTA EXISTENTE
         // CODIGO DE SEGURIDAD REGISTRADO Y VALIDO
         $CodigoSeguridadValido = "<span class='disponible'><i class='fa fa fa-check-circle'></i> El c&oacute;digo de seguridad ingresado es v&aacute;lido. Puede finalizar la transferencia</span><br><br><div class='form-group'><label class='text-label'>Por favor ingrese el monto a transferir ($ USD) <span class='text-danger'>*</span></label><small>El m&aacute;ximo a transferir son $2,000.00 USD</small><div class='input-group'><input type='text' class='form-control' id='val-montotransferencia' name='SaldoTransferenciasCuentasClientes' onKeyUp='CalcularNuevoSaldoCliente()' onInput='ValidarMontoTransferencias()'  placeholder='Ingrese el monto a transferir...' onkeypress='return (event.charCode >= 48 && event.charCode <= 57)' maxlength='11' required>
