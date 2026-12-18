@@ -3100,10 +3100,23 @@ class GestionesClientes
         return $resultado;
     }
     // REGISTRAR TRANSFERENCIAS ENVIADAS Y PROCESADAS CUENTAS CLIENTES -> VALIDO PARA TODOS LOS USUARIOS QUE POSEAN UNA CUENTA 
-    public function RegistroTransferenciasCuentasClientes($conectarsistema, $NumeroCuentaAhorroClientes, $MontoTransferencia, $ReferenciaTransferencia, $EstadoTransferencia, $IdUsuarios, $IdUsuarioDestinoTransferencia, $IdProductos, $IdCuentaAhorroClientes, $IdCuentaAhorroClientesDestino)
+    public function RegistroTransferenciasCuentasClientes($conectarsistema, $NumeroCuentaAhorroClientes, $MontoTransferencia, $ReferenciaTransferencia, $IdUsuarios, $IdUsuarioDestinoTransferencia, $IdCuentaAhorroClientesDestino, $CodigoSeguridadTransferencias)
     {
-        $resultado = mysqli_query($conectarsistema, "CALL RegistrarTransferenciasEnviadasClientes('" . $NumeroCuentaAhorroClientes . "','" . $MontoTransferencia . "','" . $ReferenciaTransferencia . "','" . $EstadoTransferencia . "','" . $IdUsuarios . "','" . $IdUsuarioDestinoTransferencia . "','" . $IdProductos . "','" . $IdCuentaAhorroClientes . "','" . $IdCuentaAhorroClientesDestino . "');");
-        return $resultado;
+        $sentencia = NULL;
+        try {
+            $sentencia = mysqli_prepare($conectarsistema, "CALL RegistrarTransferenciasEnviadasClientes(?, ?, ?, ?, ?, ?, ?);");
+            if ($sentencia === false) {
+                return false;
+            }
+            $parametrosValidos = mysqli_stmt_bind_param($sentencia, "issiiii", $NumeroCuentaAhorroClientes, $MontoTransferencia, $ReferenciaTransferencia, $IdUsuarios, $IdUsuarioDestinoTransferencia, $IdCuentaAhorroClientesDestino, $CodigoSeguridadTransferencias);
+            return $parametrosValidos && mysqli_stmt_execute($sentencia);
+        } catch (Throwable $error) {
+            return false;
+        } finally {
+            if ($sentencia !== NULL && $sentencia !== false) {
+                mysqli_stmt_close($sentencia);
+            }
+        }
     }
     // BLOQUEAR CUENTAS DE AHORRO REGISTRADAS -> CUENTAS CLIENTES
     public function BloquearCuentasAhorroClientes($conectarsistema, $IdCuentaAhorroClientes)

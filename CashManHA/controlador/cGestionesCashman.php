@@ -5505,7 +5505,7 @@ switch ($peticion_url) {
         // VALIDO PARA TODOS LOS USUARIOS [TODOS LOS ROLES VALIDADOS]
         if ($_SESSION['id_rol'] >= 1 && $_SESSION['id_rol'] <= 5) {
             $IdUsuarios = (empty($_SESSION['id_usuario'])) ? NULL : $_SESSION['id_usuario']; // ID UNICO DE USUARIOS
-            $CodigoSeguridadTransferencias = rand(100000, 999999); // CODIGO DE SEGURIDAD GENERADO -> VALIDACION TRANSFERENCIAS [6 DIGITOS]
+            $CodigoSeguridadTransferencias = random_int(100000, 999999); // CODIGO DE SEGURIDAD GENERADO -> VALIDACION TRANSFERENCIAS [6 DIGITOS]
             $Destinatario = $_SESSION['correo_usuario']; // CORREO ELECTRONICO REGISTRADO DE USUARIOS
             $Nombre = "CashMan H.A. - Soporte Sistemas"; // NOMBRE POR DEFECTO EMPRESA
             $Remitente = "codigostransferencias@cashmanha.com"; // CORREO DE RECUPERACION DE CUENTAS -> EMPRESA
@@ -5652,28 +5652,29 @@ switch ($peticion_url) {
     case "envio-datos-procesamiento-transferencias-clientes":
         // VALIDO PARA TODOS LOS USUARIOS [TODOS LOS ROLES VALIDADOS]
         if ($_SESSION['id_rol'] >= 1 && $_SESSION['id_rol'] <= 5) {
-            $NumeroCuentaAhorroClientes = (empty($_POST['NumeroCuentaDestinoClientes'])) ? NULL : $_POST['NumeroCuentaDestinoClientes']; // NUMERO DE CUENTA CLIENTE TRANSFERENCIA DESTINO FINAL
-            $MontoTransferencia = (empty($_POST['SaldoTransferenciasCuentasClientes'])) ? NULL : $_POST['SaldoTransferenciasCuentasClientes']; // MONTO A TRANSFERIR CLIENTE TRANSFERENCIA DESTINO FINAL
-            $ReferenciaTransferencia = 'TOCCA-CH#' . bin2hex(openssl_random_pseudo_bytes(9)); // ID DE TRANSACCION UNICO DEPOSITOS CUENTAS AHORRO CLIENTES
-            $EstadoTransferencia = "Procesada"; // ESTADO DE TRANSFERENCIA CLIENTE DESTINO FINAL
-            $IdUsuarioDestinoTransferencia = (empty($_POST['IdUsuarioDestinoClientes'])) ? NULL : $_POST['IdUsuarioDestinoClientes']; // ID UNICO DE USUARIOS [QUIEN RECIBE TRANSFERENCIA]
-            $IdUsuarios = $_SESSION['id_usuario']; // ID UNICO DE USUARIOS [QUIEN ENVIA TRANSFERENCIA]
-            /*
-                    -> IMPORTANTE: CUALQUIER CAMBIO EN EL ID UNICO REFERENTE AL PRODUCTO REGISTRADO
-                    CUENTAS DE AHORRO PERSONALES CON CODIGO [CAhorrosPe-CHSA] DEBE SER CAMBIADO INMEDIATAMENTE EN ESTE APARTADO, PARA ASI EVITAR CONFLICTOS Y ERRORES.
-                */
-            $IdProductos = 1; // ID UNICO DE PRODUCTO REGISTRADO
-            $IdCuentaAhorroClientes = (empty($_POST['IdCuentaEnvioClientes'])) ? NULL : $_POST['IdCuentaEnvioClientes']; // ID UNICO DE CUENTA CLIENTE TRANSFERENCIA [QUIEN ENVIA TRANSFERENCIA]
-            $IdCuentaAhorroClientesDestino = (empty($_POST['IdCuentaDestinoClientes'])) ? NULL : $_POST['IdCuentaDestinoClientes']; // ID UNICO DE CUENTA CLIENTE TRANSFERENCIA [QUIEN RECIBE TRANSFERENCIA]
-            // EVITAR INGRESOS VACIOS, NULOS O MALINTENCIONADOS
-            if (empty($NumeroCuentaAhorroClientes)) {
-                // SI EL USUARIO SE ENCUENTRA LOGUEADO, REDIRECCIONA A PAGINA PRINCIPAL DE PORTAL SEGUN SU ROL DE USUARIO ASIGNADO
-                header('location:cGestionesCashman.php?cashmanhagestion=redirecciones-sistema-cashmanha');
+            $NumeroCuentaAhorroClientes = filter_input(INPUT_POST, 'NumeroCuentaDestinoClientes', FILTER_VALIDATE_INT, array('options' => array('min_range' => 1))); // NUMERO DE CUENTA CLIENTE TRANSFERENCIA DESTINO FINAL
+            $MontoTransferencia = filter_input(INPUT_POST, 'SaldoTransferenciasCuentasClientes', FILTER_UNSAFE_RAW); // MONTO A TRANSFERIR CLIENTE TRANSFERENCIA DESTINO FINAL
+            $CodigoSeguridadTransferencias = filter_input(INPUT_POST, 'val-codigoseguridadtransferencia', FILTER_UNSAFE_RAW); // CODIGO DE SEGURIDAD INGRESADO PARA AUTORIZAR LA TRANSFERENCIA
+            $IdUsuarioDestinoTransferencia = filter_input(INPUT_POST, 'IdUsuarioDestinoClientes', FILTER_VALIDATE_INT, array('options' => array('min_range' => 1))); // ID UNICO DE USUARIOS [QUIEN RECIBE TRANSFERENCIA]
+            $IdCuentaAhorroClientesDestino = filter_input(INPUT_POST, 'IdCuentaDestinoClientes', FILTER_VALIDATE_INT, array('options' => array('min_range' => 1))); // ID UNICO DE CUENTA CLIENTE TRANSFERENCIA [QUIEN RECIBE TRANSFERENCIA]
+            $IdUsuarios = filter_var($_SESSION['id_usuario'], FILTER_VALIDATE_INT, array('options' => array('min_range' => 1))); // ID UNICO DE USUARIOS [QUIEN ENVIA TRANSFERENCIA]
+            $DatosTransferenciaValidos = $NumeroCuentaAhorroClientes !== false
+                && $IdUsuarioDestinoTransferencia !== false
+                && $IdCuentaAhorroClientesDestino !== false
+                && $IdUsuarios !== false
+                && is_string($MontoTransferencia)
+                && preg_match('/\A\d{1,7}(?:\.\d{1,2})?\z/D', $MontoTransferencia) === 1
+                && is_string($CodigoSeguridadTransferencias)
+                && preg_match('/\A\d{6}\z/D', $CodigoSeguridadTransferencias) === 1;
+            // LA CUENTA DE ORIGEN SE DERIVA DEL USUARIO AUTENTICADO DENTRO DE LA TRANSACCION DE BASE DE DATOS
+            if (!$DatosTransferenciaValidos) {
+                echo json_encode(false);
             } else {
-                $consulta = $Gestiones->RegistroTransferenciasCuentasClientes($conectarsistema, $NumeroCuentaAhorroClientes, $MontoTransferencia, $ReferenciaTransferencia, $EstadoTransferencia, $IdUsuarios, $IdUsuarioDestinoTransferencia, $IdProductos, $IdCuentaAhorroClientes, $IdCuentaAhorroClientesDestino);
+                $ReferenciaTransferencia = 'TOCCA-CH#' . bin2hex(random_bytes(9)); // ID DE TRANSACCION UNICO DEPOSITOS CUENTAS AHORRO CLIENTES
+                $consulta = $Gestiones->RegistroTransferenciasCuentasClientes($conectarsistema, $NumeroCuentaAhorroClientes, $MontoTransferencia, $ReferenciaTransferencia, $IdUsuarios, $IdUsuarioDestinoTransferencia, $IdCuentaAhorroClientesDestino, (int) $CodigoSeguridadTransferencias);
                 // ENVIANDO RESPUESTA DE ACCION A MODELO
                 echo json_encode($consulta);
-            } // CIERRE if (empty($NumeroCuentaAhorroClientes))
+            } // CIERRE if (!$DatosTransferenciaValidos)
             $conectarsistema->close(); // CERRANDO CONEXION
         } else {
             // SI EL USUARIO SE ENCUENTRA LOGUEADO, REDIRECCIONA A PAGINA PRINCIPAL DE PORTAL SEGUN SU ROL DE USUARIO ASIGNADO
